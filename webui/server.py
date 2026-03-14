@@ -933,7 +933,7 @@ async def websocket_endpoint(ws: WebSocket):
                     continue
 
                 max_rounds = int(msg.get("max_rounds", 10))
-                model = msg.get("model", "claude-sonnet-4-20250514")
+                model = msg.get("model", "claude-opus-4-6")
                 run_id = str(uuid.uuid4())[:8]
 
                 # Notify client of the new run
