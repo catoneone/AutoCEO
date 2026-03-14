@@ -1,0 +1,658 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>AutoCEO - AI Organization Builder</title>
+  <link rel="stylesheet" href="style.css">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+</head>
+<body>
+
+<div id="app-container">
+
+  <!-- Header -->
+  <div id="header-bar">
+    <div class="logo">&#x1f3e2; AutoCEO</div>
+    <div class="subtitle">AI Organization Builder</div>
+    <div class="conn-indicator">
+      <div class="conn-dot" id="connDot"></div>
+      <span id="connLabel">Disconnected</span>
+    </div>
+  </div>
+
+  <!-- Stats Bar -->
+  <div id="stats-bar">
+    <div class="stat-item">
+      <span class="stat-label">Round</span>
+      <span class="stat-value" id="stat-round">-</span>
+    </div>
+    <div class="stat-item">
+      <span class="stat-label">Tokens</span>
+      <span class="stat-value" id="stat-tokens">0</span>
+    </div>
+    <div class="stat-item">
+      <span class="stat-label">Time</span>
+      <span class="stat-value" id="stat-time">00:00</span>
+    </div>
+    <div class="stat-item">
+      <span class="stat-label">Success</span>
+      <span class="stat-value" id="stat-success">-</span>
+    </div>
+    <div class="stat-item">
+      <span class="stat-label">Status</span>
+      <span class="stat-value" id="stat-status"><span class="stat-status-badge">IDLE</span></span>
+    </div>
+    <div class="progress-bar"><div class="progress-fill" id="progressFill"></div></div>
+  </div>
+
+  <!-- Goal Input -->
+  <div id="goal-section">
+    <input id="goal-input" type="text" placeholder="Enter your goal... e.g. 'Analyze the competitive landscape of LLM providers'" />
+    <select id="model-select">
+      <option value="claude-sonnet-4-20250514">Sonnet 4</option>
+      <option value="claude-opus-4-5">Opus 4.5</option>
+      <option value="claude-haiku-35-20241022">Haiku 3.5</option>
+    </select>
+    <input id="rounds-input" type="number" value="10" min="1" max="50" title="Max Rounds" />
+    <button id="start-btn" onclick="startRun()">&#x25B6; Start</button>
+    <button id="stop-btn" style="display:none" onclick="stopRun()">&#x25A0; Stop</button>
+  </div>
+
+  <!-- Main Content -->
+  <div id="main-content">
+
+    <!-- Pipeline Visualization -->
+    <div id="pipeline-section">
+      <h2>
+        <span>&#x1f3ed; Pipeline</span>
+        <span class="round-badge" id="pipeline-round-badge" style="display:none">Round 1</span>
+      </h2>
+      <div id="pipeline-container">
+        <div id="pipeline-empty">
+          <div class="empty-icon">&#x1f3ed;</div>
+          <h3>Ready to Build Your AI Organization</h3>
+          <p>Enter a goal and click Start. The CEO agent will design a team of AI workers, execute the pipeline, and iterate until your goal is achieved.</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- Side Panel -->
+    <div id="side-panel">
+      <div class="side-tabs">
+        <button class="side-tab active" data-tab="ceo" onclick="switchTab('ceo')">&#x1f9e0; CEO Decisions</button>
+        <button class="side-tab" data-tab="rounds" onclick="switchTab('rounds')">&#x1f4cb; Rounds</button>
+        <button class="side-tab" data-tab="log" onclick="switchTab('log')">&#x1f4dc; Event Log</button>
+      </div>
+      <div id="ceo-tab" class="tab-content active">
+        <div class="ceo-thinking" id="ceoThinking">
+          <div class="thinking-dots"><span></span><span></span><span></span></div>
+          <span>CEO is analyzing...</span>
+        </div>
+        <div id="ceo-log"></div>
+      </div>
+      <div id="rounds-tab" class="tab-content"></div>
+      <div id="log-tab" class="tab-content"></div>
+    </div>
+  </div>
+
+  <!-- Final Output Modal -->
+  <div id="final-modal">
+    <div class="modal-content">
+      <h2>&#x1f389; Goal Achieved!</h2>
+      <div class="modal-stats" id="modal-stats"></div>
+      <div class="modal-output" id="modal-output"></div>
+      <button class="modal-close-btn" onclick="closeModal()">Close</button>
+    </div>
+  </div>
+
+</div>
+
+<!-- Worker Tooltip (global) -->
+<div class="worker-tooltip" id="workerTooltip"></div>
+
+<script src="app.js"></script>
+
+<!-- Inline fallback app logic (if app.js is not present) -->
+<script>
+if (typeof startRun === 'undefined') {
+(function() {
+  'use strict';
+
+  let ws = null, isRunning = false, startTs = 0, timer = null, currentRunId = '';
+  let workers = {}, execOrder = [], curRound = 0;
+
+  // ── SVG Stick Figure Template ──
+  function stickFigureSVG(status) {
+    const colors = {
+      idle:    '#6b7280',
+      working: '#3b82f6',
+      done:    '#22c55e',
+      success: '#22c55e',
+      failed:  '#ef4444',
+    };
+    const color = colors[status] || colors.idle;
+    return `<svg viewBox="0 0 56 70" fill="none" xmlns="http://www.w3.org/2000/svg">
+      <!-- Head -->
+      <circle cx="28" cy="12" r="8" stroke="${color}" stroke-width="2.5" fill="none" class="person-body"/>
+      <!-- Body -->
+      <line x1="28" y1="20" x2="28" y2="42" stroke="${color}" stroke-width="2.5" stroke-linecap="round" class="person-body"/>
+      <!-- Arms -->
+      <line x1="28" y1="26" x2="16" y2="34" stroke="${color}" stroke-width="2.5" stroke-linecap="round" class="person-body"/>
+      <line x1="28" y1="26" x2="40" y2="34" stroke="${color}" stroke-width="2.5" stroke-linecap="round" class="person-body"/>
+      <!-- Legs -->
+      <line x1="28" y1="42" x2="18" y2="56" stroke="${color}" stroke-width="2.5" stroke-linecap="round" class="person-body"/>
+      <line x1="28" y1="42" x2="38" y2="56" stroke="${color}" stroke-width="2.5" stroke-linecap="round" class="person-body"/>
+      <!-- Desk/Table -->
+      <rect x="6" y="58" width="44" height="3" rx="1.5" fill="${color}" opacity="0.3"/>
+      <rect x="12" y="61" width="3" height="7" rx="1" fill="${color}" opacity="0.2"/>
+      <rect x="41" y="61" width="3" height="7" rx="1" fill="${color}" opacity="0.2"/>
+      <!-- Monitor on desk -->
+      <rect x="20" y="48" width="16" height="10" rx="2" stroke="${color}" stroke-width="1.5" fill="none" opacity="0.4"/>
+      <line x1="28" y1="58" x2="28" y2="55" stroke="${color}" stroke-width="1.5" opacity="0.3"/>
+    </svg>`;
+  }
+
+  // ── Connector Arrow SVG ──
+  function arrowSVG() {
+    return `<svg viewBox="0 0 32 16" fill="none" xmlns="http://www.w3.org/2000/svg" style="width:32px;height:16px">
+      <line x1="2" y1="8" x2="24" y2="8" stroke="#334155" stroke-width="2" stroke-linecap="round"/>
+      <polyline points="20,3 27,8 20,13" stroke="#334155" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+    </svg>`;
+  }
+
+  // ── WebSocket ──
+  function connect() {
+    const p = location.protocol === 'https:' ? 'wss:' : 'ws:';
+    ws = new WebSocket(`${p}//${location.host}/ws`);
+    ws.onopen = () => { setConn(true); log('info', 'Connected to AutoCEO server'); };
+    ws.onclose = () => { setConn(false); log('warn', 'Disconnected — reconnecting...'); setTimeout(connect, 3000); };
+    ws.onerror = () => log('error', 'WebSocket error');
+    ws.onmessage = e => { try { handle(JSON.parse(e.data)); } catch(ex) { console.error('Message parse error:', ex); } };
+  }
+
+  function setConn(ok) {
+    document.getElementById('connDot').classList.toggle('connected', ok);
+    document.getElementById('connLabel').textContent = ok ? 'Connected' : 'Disconnected';
+  }
+
+  // ── Actions ──
+  window.startRun = function() {
+    const goal = document.getElementById('goal-input').value.trim();
+    if (!goal) { document.getElementById('goal-input').focus(); return; }
+    if (!ws || ws.readyState !== WebSocket.OPEN) { connect(); setTimeout(startRun, 600); return; }
+
+    // Reset state
+    workers = {}; execOrder = []; curRound = 0;
+    document.getElementById('ceo-log').innerHTML = '';
+    document.getElementById('rounds-tab').innerHTML = '';
+    document.getElementById('pipeline-container').innerHTML = '';
+    document.getElementById('pipeline-round-badge').style.display = 'none';
+    document.getElementById('start-btn').disabled = true;
+    document.getElementById('start-btn').style.display = 'none';
+    document.getElementById('stop-btn').style.display = '';
+    document.getElementById('goal-input').disabled = true;
+    setStatus('STARTING', 'running');
+    startTs = Date.now(); startTimer();
+
+    ws.send(JSON.stringify({
+      action: 'start',
+      type: 'start',
+      goal: goal,
+      max_rounds: parseInt(document.getElementById('rounds-input').value) || 10,
+      model: document.getElementById('model-select').value,
+    }));
+    log('info', `Launching: "${goal.substring(0, 80)}"`);
+    isRunning = true;
+  };
+
+  window.stopRun = function() {
+    if (ws && currentRunId) ws.send(JSON.stringify({ action: 'stop', type: 'stop', run_id: currentRunId }));
+    endRun();
+    log('warn', 'Run stopped by user');
+  };
+
+  function endRun() {
+    isRunning = false;
+    document.getElementById('start-btn').disabled = false;
+    document.getElementById('start-btn').style.display = '';
+    document.getElementById('stop-btn').style.display = 'none';
+    document.getElementById('goal-input').disabled = false;
+    document.getElementById('ceoThinking').classList.remove('show');
+    stopTimer();
+  }
+
+  // ── Event Router ──
+  function handle(msg) {
+    const type = msg.type;
+    const data = msg;
+
+    switch(type) {
+      case 'run_started':
+        currentRunId = data.run_id || '';
+        setStatus('RUNNING', 'running');
+        log('info', `Run ${data.run_id} started`);
+        break;
+
+      case 'founder_thinking':
+        document.getElementById('ceoThinking').classList.add('show');
+        log('ceo', data.message || 'CEO is analyzing...');
+        break;
+
+      case 'ceo_decision':
+        document.getElementById('ceoThinking').classList.remove('show');
+        showCEODecision(data);
+        break;
+
+      case 'pipeline_defined':
+        // handled through round_start or ceo_decision
+        break;
+
+      case 'round_start':
+        curRound = data.round_num || data.round_number || curRound + 1;
+        if (data.workers) buildPipeline(data);
+        updateStats(data);
+        log('info', `Round ${curRound}: Pipeline v${data.pipeline_version || '?'}, ${(data.workers||[]).length} workers`);
+        break;
+
+      case 'worker_status':
+        setWorkerState(data.worker_id || data.role_id, data.status, data);
+        if (data.status === 'working') log('warn', `${data.worker_name || data.role_name}: Working...`);
+        break;
+
+      case 'worker_result':
+        handleWorkerResult(data);
+        break;
+
+      case 'round_end':
+      case 'round_complete':
+        showRoundSummary(data);
+        updateStats(data);
+        log('success', `Round ${data.round_num || data.round_number} complete`);
+        break;
+
+      case 'system_stats':
+      case 'system_status':
+        updateStats(data);
+        break;
+
+      case 'pipeline_diff':
+        log('info', `Pipeline v${data.old_version} → v${data.new_version}`);
+        break;
+
+      case 'final_output':
+        showFinalModal(data);
+        setStatus('DONE', 'done');
+        log('success', 'Goal achieved!');
+        endRun();
+        break;
+
+      case 'error':
+        log('error', data.error || data.message || 'Unknown error');
+        if (data.context === 'max_rounds') { setStatus('MAX ROUNDS', 'error'); endRun(); }
+        break;
+
+      case 'run_stopped':
+      case 'cancelled':
+        log('warn', 'Run cancelled');
+        setStatus('CANCELLED', 'error');
+        endRun();
+        break;
+
+      case 'run_complete':
+        log('info', `Run complete: ${data.status}`);
+        if (data.status === 'done') setStatus('DONE', 'done');
+        else setStatus(data.status?.toUpperCase() || 'COMPLETE', '');
+        endRun();
+        break;
+
+      case 'pong':
+        break;
+
+      default:
+        console.log('Unknown event:', type, data);
+    }
+  }
+
+  // ── Pipeline Builder ──
+  function buildPipeline(data) {
+    workers = {};
+    const workerList = data.workers || [];
+    workerList.forEach(w => {
+      workers[w.id] = {
+        name: w.name, desc: w.description || '', deps: w.depends_on || [],
+        status: 'idle', tokens: 0, dur: 0, output: '', error: null
+      };
+    });
+    execOrder = data.execution_order || workerList.map(w => w.id);
+
+    const badge = document.getElementById('pipeline-round-badge');
+    badge.textContent = `Round ${data.round_num || data.round_number || curRound}`;
+    badge.style.display = '';
+
+    renderPipeline();
+  }
+
+  function renderPipeline() {
+    const container = document.getElementById('pipeline-container');
+    container.innerHTML = '';
+
+    const flow = document.createElement('div');
+    flow.className = 'pipeline-flow';
+
+    execOrder.forEach((rid, idx) => {
+      const w = workers[rid] || { name: rid, status: 'idle', desc: '', deps: [], tokens: 0, dur: 0, output: '', error: null };
+      flow.appendChild(makeCard(rid, w));
+
+      if (idx < execOrder.length - 1) {
+        const conn = document.createElement('div');
+        conn.className = 'pipe-connector';
+        conn.innerHTML = arrowSVG();
+        flow.appendChild(conn);
+      }
+    });
+
+    container.appendChild(flow);
+  }
+
+  function makeCard(rid, w) {
+    const card = document.createElement('div');
+    card.className = `worker-card ${w.status === 'success' ? 'done' : w.status}`;
+    card.id = `w-${rid}`;
+
+    const avatar = document.createElement('div');
+    avatar.className = 'worker-avatar';
+    avatar.innerHTML = stickFigureSVG(w.status);
+
+    const desk = document.createElement('div');
+    desk.className = 'worker-desk';
+
+    const name = document.createElement('div');
+    name.className = 'worker-name';
+    name.textContent = w.name;
+
+    const roleId = document.createElement('div');
+    roleId.className = 'worker-role-id';
+    roleId.textContent = rid;
+
+    const badge = document.createElement('span');
+    badge.className = 'worker-badge';
+    badge.textContent = getBadgeText(w.status);
+
+    card.appendChild(avatar);
+    card.appendChild(desk);
+    card.appendChild(name);
+    card.appendChild(roleId);
+    card.appendChild(badge);
+
+    if (w.tokens > 0 || w.dur > 0) {
+      const meta = document.createElement('div');
+      meta.className = 'worker-meta';
+      meta.textContent = `${w.tokens.toLocaleString()} tok | ${w.dur.toFixed(1)}s`;
+      card.appendChild(meta);
+    }
+
+    card.onclick = e => showTooltip(e, rid, w);
+    return card;
+  }
+
+  function getBadgeText(s) {
+    switch(s) {
+      case 'idle':    return '\u{1F4A4} Idle';
+      case 'working': return '\u26A1 Working';
+      case 'done': case 'success': return '\u2705 Done';
+      case 'failed':  return '\u274C Failed';
+      default: return s || 'Idle';
+    }
+  }
+
+  function setWorkerState(rid, status, extra) {
+    if (!workers[rid]) return;
+    workers[rid].status = status;
+    if (extra) {
+      if (extra.tokens_used) workers[rid].tokens = extra.tokens_used;
+      if (extra.duration_seconds) workers[rid].dur = extra.duration_seconds;
+      if (extra.error) workers[rid].error = extra.error;
+    }
+    updateCard(rid);
+  }
+
+  function handleWorkerResult(data) {
+    const rid = data.worker_id || data.role_id;
+    if (!workers[rid]) {
+      workers[rid] = { name: data.worker_name || data.role_name, status: 'idle', deps: [], tokens: 0, dur: 0, output: '', error: null, desc: '' };
+    }
+    workers[rid].status = data.success ? 'done' : 'failed';
+    workers[rid].tokens = data.tokens_used || 0;
+    workers[rid].dur = data.duration_seconds || 0;
+    workers[rid].error = data.error;
+    if (data.output) {
+      try {
+        workers[rid].output = typeof data.output === 'string' ? data.output : JSON.stringify(data.output, null, 2);
+      } catch(e) { workers[rid].output = String(data.output); }
+    }
+    updateCard(rid);
+
+    const cls = data.success ? 'success' : 'error';
+    const msg = data.success
+      ? `${data.worker_name || data.role_name}: Done (${(data.tokens_used||0).toLocaleString()} tok, ${(data.duration_seconds||0).toFixed(1)}s)`
+      : `${data.worker_name || data.role_name}: Failed — ${data.error || 'unknown error'}`;
+    log(cls, msg);
+  }
+
+  function updateCard(rid) {
+    const card = document.getElementById(`w-${rid}`);
+    if (!card) return;
+    const w = workers[rid];
+    const displayStatus = w.status === 'success' ? 'done' : w.status;
+
+    card.className = `worker-card ${displayStatus}`;
+
+    // Update SVG
+    const avatar = card.querySelector('.worker-avatar');
+    if (avatar) avatar.innerHTML = stickFigureSVG(w.status);
+
+    // Update badge
+    const badge = card.querySelector('.worker-badge');
+    if (badge) badge.textContent = getBadgeText(w.status);
+
+    // Update meta
+    let meta = card.querySelector('.worker-meta');
+    if (w.tokens > 0 || w.dur > 0) {
+      if (!meta) {
+        meta = document.createElement('div');
+        meta.className = 'worker-meta';
+        card.appendChild(meta);
+      }
+      meta.textContent = `${w.tokens.toLocaleString()} tok | ${w.dur.toFixed(1)}s`;
+    }
+  }
+
+  // ── CEO Decision ──
+  function showCEODecision(d) {
+    const actionLabels = {
+      define: '\u{1F4D0} DEFINE — Designing team',
+      modify: '\u{1F527} MODIFY — Restructuring',
+      done:   '\u{1F3C1} DONE — Goal achieved',
+    };
+
+    const entry = document.createElement('div');
+    entry.className = 'ceo-card';
+    entry.innerHTML = `
+      <span class="action-tag ${d.action}">${actionLabels[d.action] || d.action}</span>
+      <span class="round-num">R${d.round_num || d.round_number || ''}</span>
+      <div class="reasoning" onclick="this.classList.toggle('expanded')">${esc(d.reasoning || '')}</div>
+      ${d.modifications ? `<div class="modifications">Changes: ${esc(d.modifications)}</div>` : ''}
+      ${d.pipeline ? `<div class="team-info">${d.pipeline.roles_count || (d.pipeline.roles||[]).length || '?'} workers | ${(d.pipeline.execution_order || []).join(' → ')}</div>` : ''}
+    `;
+
+    const cl = document.getElementById('ceo-log');
+    cl.insertBefore(entry, cl.firstChild);
+
+    // If CEO defined/modified pipeline, rebuild visualization
+    if (d.pipeline && d.pipeline.roles && d.action !== 'done') {
+      buildPipeline({
+        workers: d.pipeline.roles.map(r => ({
+          id: r.id, name: r.name, description: r.description || '',
+          depends_on: r.depends_on || [], status: 'idle',
+        })),
+        execution_order: d.pipeline.execution_order,
+        round_num: d.round_num || d.round_number,
+        pipeline_version: d.pipeline.version,
+      });
+    }
+
+    log('ceo', `CEO: ${(d.action || '').toUpperCase()} (Round ${d.round_num || d.round_number || '?'})`);
+  }
+
+  // ── Round Summary ──
+  function showRoundSummary(data) {
+    const outputs = data.worker_outputs || data.role_summaries || [];
+    const ok = outputs.filter(r => r.success).length;
+    const tot = outputs.length;
+
+    const chips = outputs.map(r => {
+      const name = r.worker_name || r.role_name || r.worker_id || '';
+      return `<span class="worker-chip ${r.success ? 'ok' : 'fail'}">${esc(name)} ${r.success ? '\u2705' : '\u274C'}</span>`;
+    }).join('');
+
+    const el = document.createElement('div');
+    el.className = 'round-summary';
+    el.innerHTML = `
+      <div class="rsum-header">
+        <span class="rsum-label">\u{1F4CB} Round ${data.round_num || data.round_number}</span>
+        <div class="rsum-stats">
+          <span>${ok}/${tot} passed</span>
+          <span>${(data.total_tokens || 0).toLocaleString()} tok</span>
+        </div>
+      </div>
+      <div class="worker-chips">${chips}</div>
+    `;
+
+    const panel = document.getElementById('rounds-tab');
+    panel.insertBefore(el, panel.firstChild);
+  }
+
+  // ── Stats ──
+  function updateStats(s) {
+    if (!s) return;
+    if (s.current_round !== undefined) {
+      document.getElementById('stat-round').textContent = s.current_round;
+      curRound = s.current_round;
+    }
+    if (s.total_rounds !== undefined) document.getElementById('stat-round').textContent = s.total_rounds;
+    if (s.total_tokens !== undefined) document.getElementById('stat-tokens').textContent = fmtNum(s.total_tokens);
+    if (s.success_rate !== undefined) {
+      document.getElementById('stat-success').textContent = s.success_rate + '%';
+      document.getElementById('progressFill').style.width = s.success_rate + '%';
+    }
+    if (s.elapsed_seconds !== undefined) document.getElementById('stat-time').textContent = fmtTime(s.elapsed_seconds);
+    if (s.status) setStatus(s.status.toUpperCase(), s.status === 'running' ? 'running' : '');
+  }
+
+  function setStatus(text, cls) {
+    const el = document.getElementById('stat-status');
+    el.innerHTML = `<span class="stat-status-badge ${cls || ''}">${text}</span>`;
+  }
+
+  function fmtNum(n) {
+    if (n >= 1e6) return (n / 1e6).toFixed(1) + 'M';
+    if (n >= 1e3) return (n / 1e3).toFixed(1) + 'K';
+    return n.toString();
+  }
+
+  function fmtTime(secs) {
+    if (typeof secs === 'string') return secs;
+    const m = Math.floor(secs / 60);
+    const s = Math.floor(secs % 60);
+    return m > 0 ? `${m}:${String(s).padStart(2, '0')}` : `${s}s`;
+  }
+
+  // ── Final Modal ──
+  function showFinalModal(data) {
+    document.getElementById('modal-output').textContent = data.output || 'No output';
+    document.getElementById('modal-stats').innerHTML = `
+      <span>\u{1F4CA} Rounds: ${data.total_rounds_used || '-'}</span>
+      <span>\u{1F4B0} Tokens: ${(data.total_tokens || 0).toLocaleString()}</span>
+      <span>\u23F1 ${data.total_elapsed || 0}s</span>
+    `;
+    document.getElementById('final-modal').classList.add('show');
+  }
+
+  window.closeModal = function() {
+    document.getElementById('final-modal').classList.remove('show');
+  };
+
+  // ── Tooltip ──
+  function showTooltip(e, rid, w) {
+    e.stopPropagation();
+    const tt = document.getElementById('workerTooltip');
+    let h = `<h4>${esc(w.name)} <span class="tooltip-id">(${rid})</span></h4>`;
+    if (w.desc) h += `<div class="tooltip-desc">${esc(w.desc)}</div>`;
+    if (w.deps && w.deps.length) h += `<div>Depends on: ${w.deps.join(', ')}</div>`;
+    h += `<div>Status: <strong>${getBadgeText(w.status)}</strong></div>`;
+    if (w.tokens) h += `<div>Tokens: ${w.tokens.toLocaleString()}</div>`;
+    if (w.dur) h += `<div>Duration: ${w.dur.toFixed(2)}s</div>`;
+    if (w.error) h += `<div style="color:var(--accent-red);margin-top:4px">Error: ${esc(w.error)}</div>`;
+    if (w.output) h += `<div class="tooltip-output">${esc(w.output.substring(0, 500))}</div>`;
+    tt.innerHTML = h;
+    tt.classList.add('show');
+
+    const r = e.currentTarget.getBoundingClientRect();
+    tt.style.left = Math.min(r.right + 10, window.innerWidth - 420) + 'px';
+    tt.style.top = Math.max(r.top, 10) + 'px';
+    setTimeout(() => document.addEventListener('click', () => tt.classList.remove('show'), { once: true }), 50);
+  }
+
+  // ── Event Log ──
+  function log(cls, text) {
+    const panel = document.getElementById('log-tab');
+    const el = document.createElement('div');
+    el.className = `log-entry ${cls}`;
+    el.innerHTML = `<div class="log-time">${new Date().toLocaleTimeString()}</div><div class="log-text">${esc(text)}</div>`;
+    panel.insertBefore(el, panel.firstChild);
+    while (panel.children.length > 300) panel.removeChild(panel.lastChild);
+  }
+
+  // ── Tabs ──
+  window.switchTab = function(t) {
+    document.querySelectorAll('.side-tab').forEach(b => b.classList.toggle('active', b.dataset.tab === t));
+    document.getElementById('ceo-tab').classList.toggle('active', t === 'ceo');
+    document.getElementById('rounds-tab').classList.toggle('active', t === 'rounds');
+    document.getElementById('log-tab').classList.toggle('active', t === 'log');
+  };
+
+  // ── Timer ──
+  function startTimer() {
+    stopTimer();
+    timer = setInterval(() => {
+      if (startTs) {
+        const elapsed = (Date.now() - startTs) / 1000;
+        document.getElementById('stat-time').textContent = fmtTime(elapsed);
+      }
+    }, 1000);
+  }
+  function stopTimer() { if (timer) { clearInterval(timer); timer = null; } }
+
+  // ── Util ──
+  function esc(s) {
+    if (!s) return '';
+    const d = document.createElement('div');
+    d.textContent = s;
+    return d.innerHTML;
+  }
+
+  // ── Init ──
+  document.addEventListener('DOMContentLoaded', () => {
+    connect();
+    document.getElementById('goal-input').addEventListener('keydown', e => {
+      if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); startRun(); }
+    });
+  });
+})();
+}
+</script>
+
+</body>
+</html>

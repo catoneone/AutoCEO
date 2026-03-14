@@ -1,5 +1,5 @@
 """
-models.py — All Pydantic v2 data models for the Agent-Loop Orchestration System.
+models.py — All Pydantic v2 data models for the AutoCEO Orchestration System.
 Single source of truth for data shapes used across the entire system.
 """
 

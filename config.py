@@ -1,5 +1,5 @@
 """
-config.py — Centralised configuration for the Agent-Loop Orchestration System.
+config.py — Centralised configuration for the AutoCEO Orchestration System.
 Reads environment variables, validates required keys, exposes typed constants.
 """
 

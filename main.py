@@ -1,5 +1,5 @@
 """
-main.py — CLI entry point for the Agent-Loop Orchestration System.
+main.py — CLI entry point for the AutoCEO Orchestration System.
 Parses arguments, initializes the system, and runs the agent loop.
 """
 
@@ -16,9 +16,9 @@ from utils import setup_logging
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        prog="agent-loop",
+        prog="autoceo",
         description=(
-            "Autonomous Agent-Loop Orchestration System — "
+            "Autonomous AutoCEO Orchestration System — "
             "A self-organizing team of AI agents that achieves your goal."
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,

@@ -1,7 +1,13 @@
 __pycache__/
 *.pyc
 .env
-workspace/rounds/
-workspace/agent-loop.log
-workspace/*.log
+.env.*
+*.key
+*.pem
+*.secret
+credentials*
+workspace/
+rounds/
+*.log
 .DS_Store
+node_modules/

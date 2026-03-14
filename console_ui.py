@@ -78,7 +78,7 @@ class ConsoleUI:
     def show_banner(self, goal: str, config: Any = None) -> None:
         """Display system title, goal, config summary, and backend info."""
         content = Text()
-        content.append("🤖 Agent-Loop Orchestration System\n", style=HEADER_STYLE)
+        content.append("🤖 AutoCEO Orchestration System\n", style=HEADER_STYLE)
         content.append("  Autonomous AI Organization Builder\n\n", style=DIM_STYLE)
         content.append("Goal:\n", style=INFO_STYLE)
         content.append(f"  {goal}\n", style="white")
