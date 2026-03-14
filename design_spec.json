@@ -1,0 +1,527 @@
+{
+  "system_name": "Autonomous Agent-Loop Orchestration Platform",
+  "version": "1.0.0",
+  "created_at": "2026-03-14",
+  "entry_point": "main.py",
+  "python_version": ">=3.11",
+
+  "files": [
+    {
+      "path": "main.py",
+      "purpose": "CLI entry point. Parses arguments, initializes LoopController, calls asyncio.run(). Handles top-level exceptions and prints final output.",
+      "key_imports": ["asyncio", "argparse", "loop_controller", "console_ui", "config"],
+      "exports": ["main()"],
+      "cli_args": [
+        {"name": "--goal", "type": "str", "required": true, "help": "The objective the system should achieve"},
+        {"name": "--max-rounds", "type": "int", "default": 10, "help": "Maximum pipeline loop iterations"},
+        {"name": "--fail-fast", "type": "bool", "default": false, "help": "Abort pipeline if any role fails"},
+        {"name": "--no-color", "type": "bool", "default": false, "help": "Disable rich terminal formatting"},
+        {"name": "--output-file", "type": "str", "default": null, "help": "Write final output to this file"},
+        {"name": "--resume", "type": "bool", "default": false, "help": "Resume from last saved round state"}
+      ]
+    },
+    {
+      "path": "config.py",
+      "purpose": "Centralised configuration. Reads environment variables, validates required keys, exposes typed constants.",
+      "key_imports": ["os", "pathlib"],
+      "exports": ["Config"],
+      "env_vars": {
+        "ANTHROPIC_API_KEY": {"required": true, "type": "str"},
+        "CLAUDE_MODEL": {"required": false, "default": "claude-opus-4-5", "type": "str"},
+        "FOUNDER_MODEL": {"required": false, "default": "claude-opus-4-5", "type": "str"},
+        "MAX_TOKENS_PER_ROLE": {"required": false, "default": 4096, "type": "int"},
+        "MAX_TOKENS_FOUNDER": {"required": false, "default": 8192, "type": "int"},
+        "ROUNDS_DIR": {"required": false, "default": "rounds", "type": "str"},
+        "LOG_LEVEL": {"required": false, "default": "INFO", "type": "str"},
+        "ROLE_RETRY_LIMIT": {"required": false, "default": 2, "type": "int"},
+        "FOUNDER_RETRY_LIMIT": {"required": false, "default": 2, "type": "int"}
+      }
+    },
+    {
+      "path": "models.py",
+      "purpose": "All Pydantic v2 data models. Single source of truth for data shapes used across the entire system.",
+      "key_imports": ["pydantic", "datetime", "typing"],
+      "exports": [
+        "Role",
+        "Pipeline",
+        "RoleResult",
+        "RoundResult",
+        "FounderOutput",
+        "LoopState",
+        "LLMResponse"
+      ],
+      "models": {
+        "Role": {
+          "fields": {
+            "id": "str — unique slug (e.g. 'researcher')",
+            "name": "str — human-readable display name",
+            "description": "str — what this role does",
+            "system_prompt": "str — complete LLM system prompt",
+            "input_schema": "dict — JSON Schema for expected inputs",
+            "output_schema": "dict — JSON Schema for required outputs",
+            "depends_on": "list[str] — IDs of upstream roles",
+            "temperature": "float = 0.7"
+          }
+        },
+        "Pipeline": {
+          "fields": {
+            "version": "int — increments on each Founder modification",
+            "roles": "list[Role]",
+            "execution_order": "list[str] — ordered role IDs",
+            "created_at": "datetime",
+            "modified_at": "datetime"
+          }
+        },
+        "RoleResult": {
+          "fields": {
+            "role_id": "str",
+            "role_name": "str",
+            "input_data": "dict — what was sent to the role",
+            "output_data": "dict — parsed JSON response",
+            "raw_response": "str — full LLM text output",
+            "tokens_used": "int",
+            "duration_seconds": "float",
+            "success": "bool",
+            "error": "str | None"
+          }
+        },
+        "RoundResult": {
+          "fields": {
+            "round_number": "int",
+            "pipeline_version": "int",
+            "goal": "str",
+            "role_results": "list[RoleResult]",
+            "founder_reasoning": "str",
+            "founder_action": "Literal['define', 'modify', 'done']",
+            "final_output": "str | None",
+            "started_at": "datetime",
+            "completed_at": "datetime",
+            "total_tokens": "int"
+          }
+        },
+        "FounderOutput": {
+          "fields": {
+            "action": "Literal['define', 'modify', 'done']",
+            "pipeline": "Pipeline | None",
+            "reasoning": "str — chain-of-thought",
+            "final_output": "str | None — populated when action=done",
+            "modifications_summary": "str | None — populated when action=modify"
+          }
+        },
+        "LoopState": {
+          "fields": {
+            "goal": "str",
+            "current_round": "int",
+            "max_rounds": "int",
+            "pipeline": "Pipeline | None",
+            "round_results": "list[RoundResult]",
+            "status": "Literal['initializing', 'running', 'done', 'max_rounds_reached', 'error']",
+            "final_output": "str | None"
+          }
+        },
+        "LLMResponse": {
+          "fields": {
+            "content": "str — raw text response",
+            "input_tokens": "int",
+            "output_tokens": "int",
+            "model": "str",
+            "stop_reason": "str"
+          }
+        }
+      }
+    },
+    {
+      "path": "llm_client.py",
+      "purpose": "Async wrapper around Anthropic Python SDK. Handles retries, JSON extraction, token counting.",
+      "key_imports": ["anthropic", "asyncio", "logging", "models"],
+      "exports": ["LLMClient"],
+      "class": {
+        "LLMClient": {
+          "constructor": "__init__(self, config: Config)",
+          "methods": {
+            "chat": {
+              "signature": "async def chat(self, system: str, messages: list[dict], temperature: float = 0.7, max_tokens: int = 4096, response_format: str = 'json') -> LLMResponse",
+              "description": "Core LLM call method with retry logic and JSON extraction"
+            },
+            "_extract_json": {
+              "signature": "def _extract_json(self, text: str) -> dict",
+              "description": "Extracts JSON from text, handles markdown code blocks (```json ... ```), bare JSON objects, and falls back to regex extraction"
+            },
+            "_retry_with_backoff": {
+              "signature": "async def _retry_with_backoff(self, coro_fn, retries: int = 3) -> Any",
+              "description": "Wraps an async callable with exponential backoff for rate limit / overload errors"
+            }
+          },
+          "retry_strategy": {
+            "max_retries": 3,
+            "base_delay_seconds": 2,
+            "backoff_multiplier": 2,
+            "retryable_errors": ["rate_limit_error", "overload_error", "api_error"]
+          }
+        }
+      }
+    },
+    {
+      "path": "founder_agent.py",
+      "purpose": "Founder Agent implementation. Reads goal + history, calls LLM, returns FounderOutput.",
+      "key_imports": ["llm_client", "models", "config", "utils", "pathlib"],
+      "exports": ["FounderAgent"],
+      "class": {
+        "FounderAgent": {
+          "constructor": "__init__(self, llm_client: LLMClient, config: Config)",
+          "methods": {
+            "decide": {
+              "signature": "async def decide(self, goal: str, round_results: list[RoundResult], current_pipeline: Pipeline | None) -> FounderOutput",
+              "steps": [
+                "1. Load system prompt from prompts/founder_system.txt",
+                "2. Build context: serialize current_pipeline + round_results to JSON summary",
+                "3. Construct user message: goal + context + instruction to output JSON",
+                "4. Call llm_client.chat(system=founder_system, messages=[user_msg], max_tokens=config.MAX_TOKENS_FOUNDER)",
+                "5. Extract JSON from response via utils.extract_json()",
+                "6. Validate and parse into FounderOutput via Pydantic",
+                "7. On parse failure: retry once with error context appended",
+                "8. Validate pipeline internal consistency (no circular deps, all depends_on IDs exist)",
+                "9. Return FounderOutput"
+              ]
+            },
+            "_build_context_message": {
+              "signature": "def _build_context_message(self, goal: str, round_results: list[RoundResult], current_pipeline: Pipeline | None) -> str",
+              "description": "Serializes state into a structured JSON string for the Founder's user message"
+            },
+            "_validate_pipeline": {
+              "signature": "def _validate_pipeline(self, pipeline: Pipeline) -> list[str]",
+              "description": "Returns list of validation errors: missing depends_on IDs, empty execution_order, etc."
+            }
+          }
+        }
+      }
+    },
+    {
+      "path": "role_executor.py",
+      "purpose": "Executes a single Role as an LLM call. Constructs input, calls LLM, validates output.",
+      "key_imports": ["llm_client", "models", "config", "utils", "time", "jsonschema"],
+      "exports": ["RoleExecutor"],
+      "class": {
+        "RoleExecutor": {
+          "constructor": "__init__(self, llm_client: LLMClient, config: Config)",
+          "methods": {
+            "execute": {
+              "signature": "async def execute(self, role: Role, accumulated_outputs: dict[str, dict], goal: str, round_number: int) -> RoleResult",
+              "steps": [
+                "1. Build input_data: {__goal__, __round__} + {role_id: output for role_id in role.depends_on}",
+                "2. Build system prompt: role.system_prompt + output schema instruction",
+                "3. Call llm_client.chat with role.temperature and config.MAX_TOKENS_PER_ROLE",
+                "4. Record duration and tokens",
+                "5. Extract JSON from response",
+                "6. Validate against role.output_schema using jsonschema",
+                "7. On validation failure: retry once with schema error context",
+                "8. Return RoleResult(success=True/False, ...)"
+              ]
+            },
+            "_build_input": {
+              "signature": "def _build_input(self, role: Role, accumulated_outputs: dict, goal: str, round_number: int) -> dict",
+              "description": "Merges __goal__, __round__, and upstream role outputs into input dict"
+            },
+            "_build_system_prompt": {
+              "signature": "def _build_system_prompt(self, role: Role) -> str",
+              "description": "Appends output schema requirement to role's system prompt using role_wrapper.txt template"
+            }
+          }
+        }
+      }
+    },
+    {
+      "path": "pipeline_runner.py",
+      "purpose": "Runs one complete pipeline round sequentially across all roles.",
+      "key_imports": ["role_executor", "models", "config", "console_ui"],
+      "exports": ["PipelineRunner"],
+      "class": {
+        "PipelineRunner": {
+          "constructor": "__init__(self, role_executor: RoleExecutor, console_ui: ConsoleUI, fail_fast: bool = False)",
+          "methods": {
+            "run_round": {
+              "signature": "async def run_round(self, pipeline: Pipeline, goal: str, round_number: int) -> list[RoleResult]",
+              "steps": [
+                "1. Initialize accumulated_outputs: dict[str, dict] = {}",
+                "2. Build role lookup map: {role.id: role for role in pipeline.roles}",
+                "3. For each role_id in pipeline.execution_order:",
+                "   a. ConsoleUI.show_role_executing(role)",
+                "   b. result = await role_executor.execute(role, accumulated_outputs, goal, round_number)",
+                "   c. ConsoleUI.show_role_result(result)",
+                "   d. If result.success: accumulated_outputs[role.id] = result.output_data",
+                "   e. Else if fail_fast: break with partial results",
+                "4. Return list[RoleResult]"
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "path": "loop_controller.py",
+      "purpose": "Central orchestrator of the agent loop. Coordinates Founder, Pipeline, Storage, and UI.",
+      "key_imports": ["founder_agent", "pipeline_runner", "storage", "console_ui", "models", "config", "datetime"],
+      "exports": ["LoopController"],
+      "class": {
+        "LoopController": {
+          "constructor": "__init__(self, config: Config, fail_fast: bool = False)",
+          "methods": {
+            "run": {
+              "signature": "async def run(self, goal: str, max_rounds: int) -> LoopState",
+              "algorithm": "See Section 4 of ARCHITECTURE.md for full step-by-step"
+            },
+            "_handle_founder_output": {
+              "signature": "async def _handle_founder_output(self, output: FounderOutput, state: LoopState) -> bool",
+              "description": "Processes founder decision. Returns True if loop should terminate."
+            },
+            "_build_round_result": {
+              "signature": "def _build_round_result(self, round_num: int, pipeline: Pipeline, role_results: list[RoleResult], founder_output: FounderOutput, started_at: datetime) -> RoundResult",
+              "description": "Assembles a complete RoundResult from all collected data"
+            }
+          }
+        }
+      }
+    },
+    {
+      "path": "storage.py",
+      "purpose": "File-system persistence layer for rounds and pipelines.",
+      "key_imports": ["pathlib", "models", "json"],
+      "exports": ["Storage"],
+      "class": {
+        "Storage": {
+          "constructor": "__init__(self, rounds_dir: str | Path)",
+          "methods": {
+            "save_round": "def save_round(self, result: RoundResult) -> Path — saves to rounds/round_NNN.json",
+            "load_round": "def load_round(self, round_number: int) -> RoundResult",
+            "load_all_rounds": "def load_all_rounds(self) -> list[RoundResult] — sorted by round_number",
+            "save_pipeline": "def save_pipeline(self, pipeline: Pipeline) -> Path — overwrites pipeline_current.json",
+            "load_latest_pipeline": "def load_latest_pipeline(self) -> Pipeline | None",
+            "get_latest_round_number": "def get_latest_round_number(self) -> int — 0 if no rounds saved"
+          },
+          "file_naming": {
+            "round": "round_{round_number:03d}.json",
+            "pipeline": "pipeline_current.json"
+          }
+        }
+      }
+    },
+    {
+      "path": "console_ui.py",
+      "purpose": "All terminal output using the Rich library. No print() calls elsewhere in codebase.",
+      "key_imports": ["rich.console", "rich.panel", "rich.table", "rich.syntax", "rich.progress", "rich.tree", "rich.text", "models"],
+      "exports": ["ConsoleUI"],
+      "class": {
+        "ConsoleUI": {
+          "constructor": "__init__(self, no_color: bool = False)",
+          "methods": {
+            "show_banner": "Displays system title, goal, and config summary in a styled panel",
+            "show_round_start": "Shows round number, pipeline version, and role list as a tree",
+            "show_role_executing": "Shows spinner with role name while executing",
+            "show_role_result": "Shows role output in a collapsible panel, color-coded by success/fail",
+            "show_round_complete": "Shows summary table: role name | status | tokens | duration",
+            "show_founder_decision": "Shows founder's reasoning and action in a highlighted panel",
+            "show_pipeline_diff": "Shows what roles were added/removed/modified between pipeline versions",
+            "show_final_output": "Shows the final goal output in a prominent success panel",
+            "show_error": "Shows error with traceback in red panel"
+          },
+          "color_scheme": {
+            "success": "bold green",
+            "failure": "bold red",
+            "running": "bold yellow",
+            "info": "bold cyan",
+            "founder": "bold magenta",
+            "header": "bold blue"
+          }
+        }
+      }
+    },
+    {
+      "path": "utils.py",
+      "purpose": "Shared utility functions used across multiple modules.",
+      "key_imports": ["re", "json", "logging"],
+      "exports": [
+        "extract_json",
+        "truncate_for_display",
+        "safe_parse_model",
+        "setup_logging"
+      ],
+      "functions": {
+        "extract_json": {
+          "signature": "def extract_json(text: str) -> dict | list",
+          "description": "Extracts JSON from LLM response text. Tries: 1) direct parse, 2) strip markdown fences, 3) regex find first {...} or [...] block"
+        },
+        "truncate_for_display": {
+          "signature": "def truncate_for_display(text: str, max_chars: int = 500) -> str",
+          "description": "Truncates long strings for console display with ellipsis"
+        },
+        "safe_parse_model": {
+          "signature": "def safe_parse_model(model_class: type[BaseModel], data: dict) -> tuple[BaseModel | None, str | None]",
+          "description": "Pydantic parse with error capture; returns (instance, None) or (None, error_str)"
+        },
+        "setup_logging": {
+          "signature": "def setup_logging(level: str = 'INFO') -> None",
+          "description": "Configures Python logging with a clean formatter"
+        }
+      }
+    },
+    {
+      "path": "prompts/founder_system.txt",
+      "purpose": "System prompt for the Founder Agent LLM call. Defines identity, responsibilities, output format.",
+      "sections": [
+        "1. IDENTITY: You are the Founder Agent, a master AI orchestrator...",
+        "2. CONTEXT: You receive the human's goal, the current pipeline definition, and results from prior rounds.",
+        "3. YOUR JOB: Design (first call) or refine (subsequent calls) a pipeline of AI roles that will achieve the goal.",
+        "4. PIPELINE DESIGN PRINCIPLES: single responsibility, clear data flow, specific output schemas.",
+        "5. DECISION CRITERIA: define (no prior pipeline), modify (results insufficient), done (goal achieved).",
+        "6. OUTPUT FORMAT: You must respond with ONLY a valid JSON object matching the FounderOutput schema below.",
+        "7. SCHEMA: Full JSON schema with field descriptions embedded."
+      ]
+    },
+    {
+      "path": "prompts/role_wrapper.txt",
+      "purpose": "Template appended to every Role's system prompt to enforce JSON output.",
+      "template": "---\nOUTPUT REQUIREMENT:\nYou MUST respond with ONLY a valid JSON object. No explanation, no markdown, no preamble.\nYour response must conform to this JSON Schema:\n{output_schema}\n---"
+    },
+    {
+      "path": "requirements.txt",
+      "purpose": "Python package dependencies.",
+      "packages": [
+        "anthropic>=0.40.0",
+        "pydantic>=2.0.0",
+        "rich>=13.0.0",
+        "jsonschema>=4.0.0",
+        "python-dotenv>=1.0.0"
+      ]
+    }
+  ],
+
+  "data_flow": {
+    "description": "End-to-end data flow through the system",
+    "steps": [
+      {
+        "step": 1,
+        "actor": "main.py",
+        "action": "Parse CLI args → create Config → create LoopController → call asyncio.run(loop_controller.run(goal, max_rounds))"
+      },
+      {
+        "step": 2,
+        "actor": "LoopController",
+        "action": "Initialize LoopState → enter loop → call FounderAgent.decide(goal, [], None)"
+      },
+      {
+        "step": 3,
+        "actor": "FounderAgent",
+        "action": "Render system prompt → build user message with goal and context → call LLMClient.chat() → parse FounderOutput → return"
+      },
+      {
+        "step": 4,
+        "actor": "LoopController",
+        "action": "Receive FounderOutput → if action=done: terminate; if define/modify: update pipeline → call PipelineRunner.run_round()"
+      },
+      {
+        "step": 5,
+        "actor": "PipelineRunner",
+        "action": "For each role in execution_order → call RoleExecutor.execute() → accumulate outputs → return list[RoleResult]"
+      },
+      {
+        "step": 6,
+        "actor": "RoleExecutor",
+        "action": "Build input_data from accumulated_outputs + goal + round → build system prompt with schema → call LLMClient.chat() → validate output → return RoleResult"
+      },
+      {
+        "step": 7,
+        "actor": "LoopController",
+        "action": "Build RoundResult → Storage.save_round() → increment round → go to step 2"
+      }
+    ]
+  },
+
+  "error_handling": {
+    "LLM_rate_limit": {"location": "llm_client.py", "strategy": "exponential_backoff", "max_retries": 3},
+    "invalid_JSON_response": {"location": "utils.extract_json", "strategy": "regex_extraction_then_retry"},
+    "schema_validation_failure": {"location": "role_executor.py", "strategy": "retry_with_error_context"},
+    "founder_parse_failure": {"location": "founder_agent.py", "strategy": "retry_with_schema_reminder"},
+    "role_failure_in_pipeline": {"location": "pipeline_runner.py", "strategy": "continue_or_fail_fast_configurable"},
+    "max_rounds_exceeded": {"location": "loop_controller.py", "strategy": "graceful_exit_with_partial_results"},
+    "missing_api_key": {"location": "config.py", "strategy": "immediate_sys_exit_with_clear_message"},
+    "pipeline_validation_error": {"location": "loop_controller.py", "strategy": "log_error_retry_founder"}
+  },
+
+  "async_strategy": {
+    "top_level": "asyncio.run() in main.py",
+    "llm_calls": "anthropic.AsyncAnthropic — all awaited",
+    "role_execution": "sequential within a round (data dependency chain)",
+    "future_parallel_option": "asyncio.gather for roles with empty depends_on"
+  },
+
+  "key_design_decisions": [
+    {
+      "decision": "Founder Agent decides action BEFORE each round (not after)",
+      "rationale": "On round 1, it must define the pipeline before any execution. This keeps the loop structure uniform."
+    },
+    {
+      "decision": "Roles execute sequentially, not in parallel",
+      "rationale": "Roles form a dependency chain (downstream roles need upstream outputs). Parallel execution would require topological sort and is a future enhancement."
+    },
+    {
+      "decision": "JSON Schema embedded in Role.output_schema and Role.input_schema",
+      "rationale": "Enables Founder to specify precise contracts between roles, and enables validation of role outputs."
+    },
+    {
+      "decision": "Founder receives full round history, not just latest round",
+      "rationale": "The Founder needs longitudinal context to detect if the team is making progress or going in circles."
+    },
+    {
+      "decision": "RoleResult stores raw_response alongside parsed output_data",
+      "rationale": "Essential for debugging when JSON parsing fails or output is unexpected."
+    },
+    {
+      "decision": "Pydantic v2 for all models",
+      "rationale": "Strong validation, serialization to JSON, and Python type safety throughout."
+    },
+    {
+      "decision": "prompts stored in .txt files, not hard-coded strings",
+      "rationale": "Prompts can be edited without touching Python code; easier to iterate and test."
+    },
+    {
+      "decision": "Storage saves rounds incrementally as they complete",
+      "rationale": "If the process crashes mid-run, all completed rounds are preserved and can be resumed."
+    },
+    {
+      "decision": "ConsoleUI is injected as dependency (not singleton)",
+      "rationale": "Enables --no-color flag to swap in a plain-text UI without changing business logic."
+    },
+    {
+      "decision": "Pipeline.version increments on each modification",
+      "rationale": "Allows RoundResult to record which pipeline version was active, enabling full audit trail."
+    }
+  ],
+
+  "founder_prompt_schema": {
+    "input_context_structure": {
+      "goal": "string — the human's original goal",
+      "current_round": "integer — which round is about to run",
+      "current_pipeline": "Pipeline JSON or null",
+      "round_results": "array of RoundResult summaries (condensed)"
+    },
+    "output_json_schema": {
+      "type": "object",
+      "required": ["action", "reasoning"],
+      "properties": {
+        "action": {"type": "string", "enum": ["define", "modify", "done"]},
+        "reasoning": {"type": "string", "description": "Founder's chain-of-thought (required always)"},
+        "pipeline": {
+          "type": "object",
+          "description": "Required when action is define or modify",
+          "properties": {
+            "version": {"type": "integer"},
+            "roles": {"type": "array", "items": {"$ref": "#/definitions/Role"}},
+            "execution_order": {"type": "array", "items": {"type": "string"}}
+          }
+        },
+        "final_output": {"type": "string", "description": "Required when action is done. The complete answer to the goal."},
+        "modifications_summary": {"type": "string", "description": "Required when action is modify. Explains what changed and why."}
+      }
+    }
+  }
+}

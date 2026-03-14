@@ -1,0 +1,7 @@
+__pycache__/
+*.pyc
+.env
+workspace/rounds/
+workspace/agent-loop.log
+workspace/*.log
+.DS_Store

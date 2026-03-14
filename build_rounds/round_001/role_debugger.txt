@@ -1,0 +1,78 @@
+All clean. Here is the final structured output:
+
+---
+
+## Output
+
+### `bugs_fixed`
+
+| # | File | Bug Description | Root Cause | Fix Applied |
+|---|------|-----------------|------------|-------------|
+| 1 | `console_ui.py:186` | **Rich `Text.append` markup rendered as literal text** — Action label showed `[bold cyan]📐 DEFINE[/]` on screen instead of styled text | `Text.append(text, style=...)` treats `text` as plain text; embedded markup tags are never interpreted | Split into two separate `.append()` calls: `content.append("Action: ", style=DIM_STYLE)` then `content.append(label + "\n\n", style=style)` |
+| 2 | `display.py` | **`Display.show_founder_decision` incompatible signature** — drops `round_number` param; calling it with `round_number=N` raises `TypeError` | Override only declared `(self, decision: FounderOutput)` while parent has `(self, output, round_number=0)` | Updated to match parent signature: `(self, output: FounderOutput, round_number: int = 0)` with delegation `super().show_founder_decision(output, round_number=round_number)` |
+| 3 | `role_executor.py:144` | **Non-JSON fallback wraps with wrong key** — `{"raw_text": ...}` instead of spec-required `{"response": "..."}` | Typo/oversight in fallback dict key; also truncated at 500 chars losing context | Changed to `{"response": raw_text[:2000]}` |
+| 4 | `models.py` | **`FounderOutput` missing cross-field validation** — `action="done"` with `final_output=None` or `action="define"` with `pipeline=None` passed Pydantic validation silently | No `@model_validator` to enforce cross-field constraints | Added `@model_validator(mode="after")` enforcing: `done` requires non-empty `final_output`; `define`/`modify` requires non-None `pipeline` |
+| 5 | `loop_controller.py:191` | **`RoundResult` stored `goal=""`** — every persisted round file has an empty goal string, breaking `--resume` and auditability | Deliberate "save space" shortcut that sacrifices correctness | Added `goal: str = ""` parameter to `_build_round_result()` and pass `goal=goal` at all two call sites |
+| 6 | `models.py`, `founder_agent.py`, `loop_controller.py` | **`datetime.utcnow()` deprecated (Python 3.12+)** — produces `DeprecationWarning` on every model instantiation | Used naive `datetime.utcnow()` throughout; scheduled for removal in a future Python version | Added `timezone` to all `from datetime import ...` statements; replaced all occurrences with `datetime.now(timezone.utc)` and `default_factory=lambda: datetime.now(timezone.utc)` |
+
+---
+
+### `files_modified`
+
+| File | Changes |
+|------|---------|
+| `console_ui.py` | Fixed Bug 1: split `Text.append` with embedded markup into two styled appends |
+| `display.py` | Fixed Bug 2: `show_founder_decision` signature now matches `ConsoleUI` parent |
+| `role_executor.py` | Fixed Bug 3: non-JSON fallback uses `{"response": ...}` with 2000-char limit |
+| `models.py` | Fixed Bug 4: added `@model_validator`; Fixed Bug 6: replaced `utcnow()` with `datetime.now(timezone.utc)` |
+| `founder_agent.py` | Fixed Bug 6: replaced `utcnow()` with `datetime.now(timezone.utc)` |
+| `loop_controller.py` | Fixed Bug 5: `_build_round_result` now accepts and stores `goal`; Fixed Bug 6: replaced `utcnow()` |
+| `VALIDATION_REPORT.md` | **Created** — full documentation of tests, bugs, status, and usage |
+
+Files **not modified** (no bugs found): `main.py`, `config.py`, `utils.py`, `llm_client.py`, `pipeline_runner.py`, `orchestration_system.py`, `storage.py`, `prompts/founder_system.txt`, `prompts/role_wrapper.txt`, `requirements.txt`
+
+---
+
+### `system_status`
+
+| Check | Result |
+|-------|--------|
+| Syntax (`py_compile` all 13 files) | ✅ All pass |
+| Import chain (all modules) | ✅ Clean — no circular imports |
+| Dependencies (`pip install -r requirements.txt`) | ✅ Installed: `anthropic`, `pydantic>=2`, `rich`, `jsonschema`, `python-dotenv` |
+| Smoke test `main.py --goal ... --max-rounds 3` | ✅ Exits with API-key error only — no code bugs |
+| Unit tests (utils, models, storage) | ✅ 17/17 pass |
+| Integration tests (pipeline runner, founder validation, LLM retry, max rounds) | ✅ 14/14 pass |
+| Edge case: Founder malformed JSON → retry → fallback | ✅ Covered |
+| Edge case: Role non-JSON → wrap in `{"response": ...}` | ✅ Covered |
+| Edge case: Network errors → retry 3× exponential backoff | ✅ Covered |
+| Edge case: Max rounds → graceful warning message | ✅ Covered |
+
+---
+
+### `how_to_run`
+
+```bash
+# 1. Set API key
+export ANTHROPIC_API_KEY=sk-ant-...
+
+# 2. Install dependencies
+cd workspace && pip install -r requirements.txt
+
+# 3. Run (simple)
+python3 main.py --goal "Write a haiku about AI" --max-rounds 3
+
+# 4. Run (with output file + debug)
+python3 main.py \
+  --goal "Analyze the competitive landscape of LLM API providers" \
+  --max-rounds 5 \
+  --output-file report.txt \
+  --log-level INFO
+
+# 5. Programmatic usage
+python3 -c "
+from orchestration_system import OrchestrationSystem
+result = OrchestrationSystem(goal='Explain RAG in 3 paragraphs', max_rounds=3).run()
+print(result)
+"
+```

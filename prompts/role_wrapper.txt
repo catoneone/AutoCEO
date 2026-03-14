@@ -1,0 +1,9 @@
+---
+OUTPUT REQUIREMENT:
+You MUST respond with ONLY a valid JSON object. No explanation, no markdown, no preamble, no postamble.
+Your response must conform to this JSON Schema:
+{output_schema}
+
+If you cannot produce a valid JSON object matching the schema, output the closest valid JSON you can with all required fields present.
+Do not wrap in code fences. Do not add commentary. Output ONLY the JSON object.
+---
