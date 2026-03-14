@@ -412,7 +412,8 @@ class RunManager:
         self.run_adapters: dict[str, WebUIAdapter] = {}
 
     async def start_run(
-        self, run_id: str, goal: str, model: str, max_rounds: int
+        self, run_id: str, goal: str, model: str, max_rounds: int,
+        backend: str = "claude_code", api_base_url: str = "", api_key: str = "",
     ) -> None:
         """Start an AutoCEO run as a background task."""
         loop = asyncio.get_event_loop()
@@ -425,7 +426,10 @@ class RunManager:
             )
         else:
             task = asyncio.create_task(
-                self._run_real(run_id, goal, model, max_rounds, adapter)
+                self._run_real(
+                    run_id, goal, model, max_rounds, adapter,
+                    backend=backend, api_base_url=api_base_url, api_key=api_key,
+                )
             )
 
         self.active_runs[run_id] = task
@@ -446,6 +450,7 @@ class RunManager:
     async def _run_real(
         self, run_id: str, goal: str, model: str,
         max_rounds: int, adapter: WebUIAdapter,
+        backend: str = "claude_code", api_base_url: str = "", api_key: str = "",
     ) -> None:
         """Run the actual AutoCEO loop."""
         from config import Config
@@ -457,14 +462,22 @@ class RunManager:
         os.environ["CLAUDE_MODEL"] = model
         os.environ["FOUNDER_MODEL"] = model
 
-        config = Config(model_override=model)
+        config = Config(
+            model_override=model,
+            backend=backend,
+            api_base_url=api_base_url,
+            api_key=api_key,
+        )
 
-        if config.USE_CLAUDE_CODE:
-            from claude_code_client import ClaudeCodeClient
-            llm = ClaudeCodeClient(config)
-        else:
+        if config.BACKEND == "openai_compat":
+            from openai_compat_client import OpenAICompatClient
+            llm = OpenAICompatClient(config)
+        elif config.BACKEND == "anthropic":
             from llm_client import LLMClient
             llm = LLMClient(config)
+        else:
+            from claude_code_client import ClaudeCodeClient
+            llm = ClaudeCodeClient(config)
 
         founder = FounderAgent(llm, config)
         executor = RoleExecutor(llm, config)
@@ -934,6 +947,9 @@ async def websocket_endpoint(ws: WebSocket):
 
                 max_rounds = int(msg.get("max_rounds", 10))
                 model = msg.get("model", "claude-opus-4-6")
+                backend = msg.get("backend", "claude_code")
+                api_base_url = msg.get("api_base_url", "")
+                api_key = msg.get("api_key", "")
                 run_id = str(uuid.uuid4())[:8]
 
                 # Notify client of the new run
@@ -944,7 +960,12 @@ async def websocket_endpoint(ws: WebSocket):
                 })
 
                 # Start the run
-                await run_manager.start_run(run_id, goal, model, max_rounds)
+                await run_manager.start_run(
+                    run_id, goal, model, max_rounds,
+                    backend=backend,
+                    api_base_url=api_base_url,
+                    api_key=api_key,
+                )
 
             elif msg_type == "stop":
                 run_id = msg.get("run_id", "")

@@ -1676,10 +1676,29 @@ function startRun() {
 
   resetUI();
 
+  const backendSelect = document.getElementById('backend-select');
   const modelSelect = document.getElementById('model-select');
   const roundsInput = document.getElementById('rounds-input');
-  const model = modelSelect ? modelSelect.value : 'claude-sonnet-4-20250514';
+  const customModelInput = document.getElementById('custom-model');
+  const apiBaseUrlInput = document.getElementById('api-base-url');
+  const apiKeyInput = document.getElementById('api-key-input');
+
+  const backend = backendSelect ? backendSelect.value : 'claude_code';
+  const customModel = customModelInput ? customModelInput.value.trim() : '';
+  const model = customModel || (modelSelect ? modelSelect.value : 'claude-opus-4-6');
   const maxRounds = roundsInput ? parseInt(roundsInput.value) || 10 : 10;
+  const apiBaseUrl = apiBaseUrlInput ? apiBaseUrlInput.value.trim() : '';
+  const apiKey = apiKeyInput ? apiKeyInput.value.trim() : '';
+
+  // Validate API fields when using API backends
+  if (backend === 'openai_compat' && (!apiBaseUrl || !apiKey)) {
+    showNotification('API Base URL and API Key are required for OpenAI-compatible backend', 'error');
+    return;
+  }
+  if (backend === 'anthropic' && !apiKey) {
+    showNotification('API Key is required for Anthropic backend', 'error');
+    return;
+  }
 
   const startBtn = document.getElementById('start-btn');
   const stopBtn = document.getElementById('stop-btn');
@@ -1694,13 +1713,18 @@ function startRun() {
   const emptyState = document.getElementById('pipeline-empty');
   if (emptyState) emptyState.classList.add('hidden');
 
-  sendMessage({
+  const msg = {
     type: 'start',
     action: 'start',
     goal,
     model,
     max_rounds: maxRounds,
-  });
+    backend,
+  };
+  if (apiBaseUrl) msg.api_base_url = apiBaseUrl;
+  if (apiKey) msg.api_key = apiKey;
+
+  sendMessage(msg);
 
   state.isRunning = true;
   addEventLogEntry('info', `Launching: "${truncate(goal, 80)}"`);
@@ -1891,3 +1915,17 @@ document.addEventListener('DOMContentLoaded', () => {
 
   addEventLogEntry('info', 'AutoCEO Web UI initialized');
 });
+
+// Toggle API config fields visibility based on backend selection
+function toggleApiFields() {
+  const backend = document.getElementById('backend-select').value;
+  const apiFields = document.getElementById('api-fields');
+  if (apiFields) {
+    apiFields.style.display = (backend === 'openai_compat' || backend === 'anthropic') ? 'flex' : 'none';
+  }
+  // Hide base URL for anthropic (only needs key)
+  const baseUrlInput = document.getElementById('api-base-url');
+  if (baseUrlInput) {
+    baseUrlInput.style.display = backend === 'anthropic' ? 'none' : '';
+  }
+}

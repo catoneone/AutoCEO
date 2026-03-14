@@ -18,17 +18,41 @@ class Config:
     """
     Reads all configuration from environment variables.
     Raises SystemExit with a clear message if required vars are missing.
+
+    Supports three LLM backends:
+      1. Claude Code CLI (default, no API key needed)
+      2. Anthropic API (set ANTHROPIC_API_KEY)
+      3. OpenAI-compatible API (set API_BASE_URL + API_KEY + model)
     """
 
-    def __init__(self, model_override: str | None = None):
-        # --- API Key (optional when using Claude Code CLI) ---
+    def __init__(
+        self,
+        model_override: str | None = None,
+        backend: str | None = None,
+        api_base_url: str | None = None,
+        api_key: str | None = None,
+    ):
+        # --- Backend selection ---
+        # Priority: explicit backend param > env vars > auto-detect
+        self.API_BASE_URL: str = api_base_url or os.environ.get("API_BASE_URL", "")
+        self.API_KEY: str = api_key or os.environ.get("API_KEY", "")
         self.ANTHROPIC_API_KEY: str = os.environ.get("ANTHROPIC_API_KEY", "")
-        # Determine backend: use Claude Code CLI if no API key is set
-        self.USE_CLAUDE_CODE: bool = not self.ANTHROPIC_API_KEY
+
+        if backend:
+            self.BACKEND: str = backend  # "claude_code", "anthropic", "openai_compat"
+        elif self.API_BASE_URL and self.API_KEY:
+            self.BACKEND = "openai_compat"
+        elif self.ANTHROPIC_API_KEY:
+            self.BACKEND = "anthropic"
+        else:
+            self.BACKEND = "claude_code"
+
+        # Legacy compat
+        self.USE_CLAUDE_CODE: bool = self.BACKEND == "claude_code"
 
         # --- Model selection ---
         default_model = model_override or os.environ.get(
-            "CLAUDE_MODEL", "claude-opus-4-5"
+            "CLAUDE_MODEL", "claude-opus-4-6"
         )
         self.CLAUDE_MODEL: str = default_model
         self.FOUNDER_MODEL: str = os.environ.get("FOUNDER_MODEL", default_model)

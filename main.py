@@ -46,8 +46,27 @@ Examples:
     parser.add_argument(
         "--model",
         type=str,
-        default="claude-opus-4-5",
-        help="Claude model to use for roles and Founder (default: claude-opus-4-5).",
+        default="claude-opus-4-6",
+        help="Model to use for roles and Founder (default: claude-opus-4-6).",
+    )
+    parser.add_argument(
+        "--backend",
+        type=str,
+        default=None,
+        choices=["claude_code", "anthropic", "openai_compat"],
+        help="LLM backend. Auto-detected if not set: openai_compat (API_BASE_URL+API_KEY), anthropic (ANTHROPIC_API_KEY), or claude_code (default).",
+    )
+    parser.add_argument(
+        "--api-base-url",
+        type=str,
+        default=None,
+        help="Base URL for OpenAI-compatible API (e.g. https://api.deepseek.com).",
+    )
+    parser.add_argument(
+        "--api-key",
+        type=str,
+        default=None,
+        help="API key for OpenAI-compatible API.",
     )
     parser.add_argument(
         "--fail-fast",
@@ -97,7 +116,12 @@ async def async_main(args: argparse.Namespace) -> str:
     from config import Config
     from loop_controller import LoopController
 
-    config = Config(model_override=args.model)
+    config = Config(
+        model_override=args.model,
+        backend=args.backend,
+        api_base_url=args.api_base_url,
+        api_key=args.api_key,
+    )
     setup_logging(args.log_level)
 
     controller = LoopController(

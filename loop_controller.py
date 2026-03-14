@@ -34,13 +34,16 @@ class LoopController:
         self._config = config
         self._ui = ConsoleUI(no_color=no_color)
 
-        # Select LLM backend: Claude Code CLI or direct API
-        if config.USE_CLAUDE_CODE:
-            from claude_code_client import ClaudeCodeClient
-            self._llm = ClaudeCodeClient(config)
-        else:
+        # Select LLM backend
+        if config.BACKEND == "openai_compat":
+            from openai_compat_client import OpenAICompatClient
+            self._llm = OpenAICompatClient(config)
+        elif config.BACKEND == "anthropic":
             from llm_client import LLMClient
             self._llm = LLMClient(config)
+        else:
+            from claude_code_client import ClaudeCodeClient
+            self._llm = ClaudeCodeClient(config)
 
         self._founder = FounderAgent(self._llm, config)
         self._executor = RoleExecutor(self._llm, config)

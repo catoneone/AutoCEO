@@ -31,9 +31,12 @@ class OrchestrationSystem:
         self,
         goal: str,
         max_rounds: int = 10,
-        model: str = "claude-opus-4-5",
+        model: str = "claude-opus-4-6",
         fail_fast: bool = False,
         no_color: bool = False,
+        backend: str | None = None,
+        api_base_url: str | None = None,
+        api_key: str | None = None,
     ) -> None:
         self.goal = goal
         self.max_rounds = max_rounds
@@ -46,7 +49,12 @@ class OrchestrationSystem:
         os.environ.setdefault("CLAUDE_MODEL", model)
         os.environ.setdefault("FOUNDER_MODEL", model)
 
-        self._config = Config(model_override=model)
+        self._config = Config(
+            model_override=model,
+            backend=backend,
+            api_base_url=api_base_url,
+            api_key=api_key,
+        )
         self._controller = LoopController(
             config=self._config,
             fail_fast=fail_fast,
