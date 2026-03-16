@@ -79,6 +79,9 @@ class BoardEntry(BaseModel):
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
 
 
+ALL_ACCESS = ["goal", "memory", "board", "files"]
+
+
 class Role(BaseModel):
     """Defines one AI agent role in the pipeline."""
 
@@ -91,6 +94,14 @@ class Role(BaseModel):
     depends_on: list[str] = Field(
         default_factory=list,
         description="Upstream role IDs — controls execution order only",
+    )
+    access: list[str] = Field(
+        default_factory=lambda: list(ALL_ACCESS),
+        description=(
+            "Information layers this agent can see. "
+            "Options: goal, memory, board, files. "
+            'Default: all. A blind evaluator might use ["goal"] only.'
+        ),
     )
     temperature: float = Field(default=0.7, ge=0.0, le=1.0)
     status: Literal["active", "suspended", "terminated"] = "active"

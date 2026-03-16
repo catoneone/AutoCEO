@@ -67,21 +67,20 @@ class RoleExecutor:
         round_number: int,
     ) -> RoleResult:
         input_data = self._build_input(role, accumulated_outputs, goal, round_number)
+        access = set(getattr(role, "access", None) or ["goal", "memory", "board", "files"])
 
-        # Inject private memory (Ralph Loop: recall)
-        if self._memory_store:
+        # Inject layers based on access control
+        if "memory" in access and self._memory_store:
             ctx = self._memory_store.get_context_for_agent(role.id)
             if ctx:
                 input_data["__my_memory__"] = ctx
 
-        # Inject shared board
-        if self._board:
+        if "board" in access and self._board:
             board_ctx = self._board.read_as_context(round_number)
             if board_ctx:
                 input_data["__board__"] = board_ctx
 
-        # Inject shared files index
-        if self._shared_files:
+        if "files" in access and self._shared_files:
             files_ctx = self._shared_files.get_index_as_context()
             if files_ctx:
                 input_data["__shared_files__"] = files_ctx
@@ -270,8 +269,10 @@ class RoleExecutor:
     def _build_system_prompt(self, role: Role) -> str:
         schema_str = json.dumps(role.output_schema, indent=2)
         wrapper = self._role_wrapper.replace("{output_schema}", schema_str)
+        access = set(getattr(role, "access", None) or ["goal", "memory", "board", "files"])
         extra = ""
-        if self._memory_store:
+
+        if "memory" in access and self._memory_store:
             extra += (
                 "\n\n--- MEMORY (private, only you can read) ---\n"
                 "Your previous memories are in __my_memory__ in the input.\n"
@@ -280,7 +281,7 @@ class RoleExecutor:
                 '- "_self_summary": brief self-description for future rounds\n'
                 "--- END MEMORY ---"
             )
-        if self._board:
+        if "board" in access and self._board:
             extra += (
                 "\n\n--- SHARED BOARD (team's public workspace) ---\n"
                 "The board (__board__ in input) shows what your teammates posted recently.\n"
@@ -290,7 +291,7 @@ class RoleExecutor:
                 "The board is a sliding window — old entries are pruned automatically.\n"
                 "--- END BOARD ---"
             )
-        if self._shared_files:
+        if "files" in access and self._shared_files:
             extra += (
                 "\n\n--- SHARED FILES (team's public assets) ---\n"
                 "The file index (__shared_files__ in input) lists all published files.\n"
@@ -299,7 +300,7 @@ class RoleExecutor:
                 "Files persist across rounds. Use this for reports, code, data, etc.\n"
                 "--- END FILES ---"
             )
-        return f"{role.system_prompt}\n\n{wrapper}{memory_inst}"
+        return f"{role.system_prompt}\n\n{wrapper}{extra}"
 
     def _parse_and_validate(self, raw: str, role: Role) -> tuple[dict | None, str | None]:
         try:
