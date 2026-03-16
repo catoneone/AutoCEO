@@ -19,7 +19,6 @@ from storage.shared_files import SharedFiles
 
 logger = logging.getLogger(__name__)
 
-TOOL_ENABLED_MARKER = "[TOOL_ENABLED]"
 _PROMPTS_DIR = Path(__file__).resolve().parent.parent / "prompts"
 
 
@@ -54,9 +53,6 @@ class RoleExecutor:
             "{output_schema}\nNo text outside the JSON object.\n---"
         )
 
-    def _is_tool_enabled(self, role: Role) -> bool:
-        return role.id.startswith("tool_") or TOOL_ENABLED_MARKER in role.system_prompt
-
     # -- Main entry point ----------------------------------------------
 
     async def execute(
@@ -89,7 +85,8 @@ class RoleExecutor:
         logger.info("Executing role '%s' (round %d)", role.id, round_number)
         start = time.monotonic()
 
-        if self._is_tool_enabled(role):
+        # All agents get tools by default (if LLM backend supports it)
+        if hasattr(self._llm, "chat_with_tools"):
             result = await self._execute_with_tools(role, input_data, user_message, start)
         else:
             result = await self._execute_text_only(role, input_data, user_message, start)
@@ -141,18 +138,15 @@ class RoleExecutor:
     async def _execute_with_tools(
         self, role: Role, input_data: dict, user_message: str, start: float
     ) -> RoleResult:
-        system_prompt = role.system_prompt.replace(TOOL_ENABLED_MARKER, "").strip()
+        system_prompt = self._build_system_prompt(role)
         workspace = getattr(self._config, "WORKSPACE_DIR", None)
         system_prompt += (
-            f"\n\nYou are a coding agent with full tool access. "
+            f"\n\nYou have full tool access. "
             f"Working directory: {workspace or '.'}\n"
-            f"Use Read, Write, Edit, Bash, Glob, Grep tools.\n"
+            f"You can use Read, Write, Edit, Bash, Glob, Grep, WebFetch, WebSearch tools.\n"
+            f"Use them to research, read code, write files, run commands, etc.\n"
             f"When done, output a JSON summary of what you accomplished."
         )
-
-        if not hasattr(self._llm, "chat_with_tools"):
-            logger.warning("'%s' is tool-enabled but LLM lacks tools. Falling back.", role.id)
-            return await self._execute_text_only(role, input_data, user_message, start)
 
         try:
             resp = await self._llm.chat_with_tools(
