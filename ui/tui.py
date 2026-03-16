@@ -29,6 +29,9 @@ from core.models import FounderOutput, Pipeline, Role, RoleResult, RoundResult
 class CompanyBanner(Static):
     """Top banner showing company + goal."""
 
+    def __init__(self, **kwargs) -> None:
+        super().__init__("🏢 AutoCEO — Starting...", **kwargs)
+
     def update_info(self, goal: str, config: Any = None) -> None:
         company = getattr(config, "COMPANY_ID", "—") if config else "—"
         model = getattr(config, "CLAUDE_MODEL", "—") if config else "—"
@@ -43,7 +46,7 @@ class RoundProgress(Static):
     """Shows current round / max rounds + elapsed."""
 
     def __init__(self, **kwargs) -> None:
-        super().__init__(**kwargs)
+        super().__init__("⚪ Waiting...", **kwargs)
         self._start = time.monotonic()
         self._round = 0
         self._max = 0
@@ -55,13 +58,13 @@ class RoundProgress(Static):
         self._max = max_rounds
         self._tokens = tokens
         self._status = status
-        self._refresh()
+        self._refresh_display()
 
     def add_tokens(self, n: int) -> None:
         self._tokens += n
-        self._refresh()
+        self._refresh_display()
 
-    def _refresh(self) -> None:
+    def _refresh_display(self) -> None:
         elapsed = time.monotonic() - self._start
         icons = {"running": "🟢", "done": "✅", "error": "❌", "idle": "⚪"}
         self.update(
@@ -74,7 +77,7 @@ class AgentPanel(Static):
     """Left sidebar showing agent roster."""
 
     def __init__(self, **kwargs) -> None:
-        super().__init__(**kwargs)
+        super().__init__("[bold]👥 Agent Roster[/]\n\n  Waiting...", **kwargs)
         self._agents: dict[str, dict] = {}
 
     def set_pipeline(self, pipeline: Pipeline) -> None:
@@ -86,14 +89,14 @@ class AgentPanel(Static):
                 "status": getattr(role, "status", "active") if role else "active",
                 "run_status": "idle",
             }
-        self._render()
+        self._refresh_display()
 
     def set_agent_status(self, role_id: str, status: str) -> None:
         if role_id in self._agents:
             self._agents[role_id]["run_status"] = status
-            self._render()
+            self._refresh_display()
 
-    def _render(self) -> None:
+    def _refresh_display(self) -> None:
         icons = {"idle": "💤", "running": "⏳", "success": "✅", "failed": "❌"}
         status_icons = {"active": "", "suspended": " ⏸️", "terminated": " 🔴"}
         lines = ["[bold]👥 Agent Roster[/]\n"]
