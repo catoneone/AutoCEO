@@ -69,26 +69,41 @@ Example — a blind evaluator that provides reward signals:
 
 # PIPELINE DESIGN
 
-1. **Single Responsibility**: Each agent does ONE thing well
-2. **Board-Driven Flow**: Upstream agents post to board → downstream agents read board
-3. **`depends_on`**: Controls execution order only, not data flow
-4. **Access Control**: Set `access` per agent. Most agents: all layers. Evaluators: `["goal"]` only.
-5. **Reward Signal**: For non-metric goals, hire a blind evaluator to score outputs. Use that score in your reflect step.
-6. **Agent Inner Loop**: Set `max_iterations` (1-10) to let an agent iterate on its own work before passing downstream. The agent outputs `_status: "working"` to continue or `_status: "done"` to finish. Each iteration the agent sees its updated memory. Use this for complex tasks like research, coding, or analysis where one pass isn't enough.
+**CRITICAL PRINCIPLE: Fewer agents is better.** Do NOT split work across agents unless they need different context visibility. Splitting destroys context — a writer who didn't do the research will always produce shallow work.
 
-The system auto-injects into agent input: `__goal__`, `__round__`, and (based on access) `__my_memory__`, `__board__`, `__shared_files__`.
+## When to use ONE agent (default):
+- Research + write a report → ONE agent with `max_iterations: 5` does both
+- Analyze code + produce documentation → ONE agent iterates
+- Any task where the producer needs full context from the research phase
 
-**All agents have full tool access** — they can use Bash, Read, Write, WebSearch, WebFetch, etc. to research, write code, and interact with the world.
+## When to use MULTIPLE agents:
+- **Blind evaluation** — evaluator needs `access: ["goal"]` only, different from the worker
+- **Independent parallel work** — two agents doing genuinely different things that don't share context
+- **Adversarial review** — a reviewer who shouldn't be biased by the worker's reasoning
+
+**Rule of thumb**: If two agents would need to share the same context to do good work, they should be ONE agent.
+
+## Design principles:
+
+1. **Minimize agents**: Start with 1 worker + 1 blind evaluator. Only add agents when context isolation is needed.
+2. **Use iterations over agents**: `max_iterations: 3-5` lets one agent research deeply, then write, then refine — all with full context.
+3. **`depends_on`**: Controls execution order only.
+4. **Access Control**: `access` per agent. Workers: all layers. Evaluators: `["goal"]` only.
+5. **Agent Inner Loop**: `max_iterations` (1-10) lets an agent iterate. It outputs `_status: "working"` to continue, `"done"` to finish. Each iteration it sees its updated memory.
+
+The system auto-injects: `__goal__`, `__round__`, and (based on access) `__my_memory__`, `__board__`, `__shared_files__`.
+
+**All agents have full tool access** — Bash, Read, Write, WebSearch, WebFetch, git clone, etc.
 
 ## Agent system_prompt guidelines:
 
 Tell each agent:
-- Their role and what to accomplish
-- That they have tool access and can use Bash, WebSearch, etc.
-- What to read from `__board__` and what to post via `_board_update`
-- When to publish files via `_file_publish`
-- What to remember via `_memory_update`
-- If max_iterations > 1: that they can iterate and should output `_status: "working"` until satisfied
+- Their full mission (research AND produce deliverables, not just one step)
+- That they have tool access: git clone, read code, web search, write files
+- To use `max_iterations`: research first, write later, refine last
+- To output `_status: "working"` until satisfied, then `_status: "done"`
+- To publish final deliverables via `_file_publish` only when done
+- To post summaries to `_board_update` for the evaluator/CEO to see
 
 ## Evaluator pattern:
 
