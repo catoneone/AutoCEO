@@ -103,6 +103,16 @@ class Role(BaseModel):
             'Default: all. A blind evaluator might use ["goal"] only.'
         ),
     )
+    max_iterations: int = Field(
+        default=1,
+        ge=1,
+        le=10,
+        description=(
+            "Max times this agent can iterate before passing results downstream. "
+            "Agent outputs _status='done' to finish early, or 'working' to continue. "
+            "Default 1 = single-shot (backward compatible)."
+        ),
+    )
     temperature: float = Field(default=0.7, ge=0.0, le=1.0)
     status: Literal["active", "suspended", "terminated"] = "active"
 

@@ -297,6 +297,20 @@ class RoleExecutor:
                 "Files persist across rounds. Use this for reports, code, data, etc.\n"
                 "--- END FILES ---"
             )
+
+        max_iter = getattr(role, "max_iterations", 1) or 1
+        if max_iter > 1:
+            extra += (
+                f"\n\n--- ITERATION CONTROL ---\n"
+                f"You can iterate up to {max_iter} times before your results go downstream.\n"
+                'Include "_status": "working" in your output to continue iterating.\n'
+                'Include "_status": "done" (or omit it) when you are satisfied with your work.\n'
+                "Each iteration you will see your updated memory from the previous iteration.\n"
+                "Use this to: research deeper, verify findings, refine your output.\n"
+                "Only post to _board_update and _file_publish when _status is 'done'.\n"
+                "--- END ITERATION ---"
+            )
+
         return f"{role.system_prompt}\n\n{wrapper}{extra}"
 
     def _parse_and_validate(self, raw: str, role: Role) -> tuple[dict | None, str | None]:
