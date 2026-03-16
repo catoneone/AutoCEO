@@ -261,9 +261,12 @@ class RoleExecutor:
         self, role: Role, accumulated: dict[str, dict[str, Any]], goal: str, round_number: int
     ) -> dict[str, Any]:
         data: dict[str, Any] = {"__goal__": goal, "__round__": round_number}
-        for dep_id in role.depends_on:
-            if dep_id in accumulated:
-                data[dep_id] = accumulated[dep_id]
+        # depends_on data is same-round public output — only pass if agent has board access
+        access = set(getattr(role, "access", None) or ["goal", "memory", "board", "files"])
+        if "board" in access:
+            for dep_id in role.depends_on:
+                if dep_id in accumulated:
+                    data[dep_id] = accumulated[dep_id]
         return data
 
     def _build_system_prompt(self, role: Role) -> str:
