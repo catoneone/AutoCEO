@@ -139,12 +139,17 @@ class RoleExecutor:
         self, role: Role, input_data: dict, user_message: str, start: float
     ) -> RoleResult:
         system_prompt = self._build_system_prompt(role)
-        workspace = getattr(self._config, "WORKSPACE_DIR", None)
+        # Agent works in the company's shared/ directory, not the AutoCEO project root
+        work_dir = getattr(self._config, "COMPANY_DIR", None)
+        if work_dir:
+            work_dir = Path(work_dir) / "shared"
+            work_dir.mkdir(parents=True, exist_ok=True)
         system_prompt += (
             f"\n\nYou have full tool access. "
-            f"Working directory: {workspace or '.'}\n"
+            f"Working directory: {work_dir or '.'}\n"
             f"You can use Read, Write, Edit, Bash, Glob, Grep, WebFetch, WebSearch tools.\n"
             f"Use them to research, read code, write files, run commands, etc.\n"
+            f"Clone repos into this directory. Write output files here.\n"
             f"When done, output a JSON summary of what you accomplished."
         )
 
@@ -156,7 +161,7 @@ class RoleExecutor:
                 temperature=role.temperature,
                 max_tokens=self._config.MAX_TOKENS_PER_ROLE,
                 response_format="json",
-                working_dir=workspace,
+                working_dir=str(work_dir) if work_dir else None,
             )
         except Exception as exc:
             return self._error_result(role, input_data, start, f"Tool LLM failed: {exc}")
