@@ -72,16 +72,79 @@ class RoundStore:
     # -- Company Profile -----------------------------------------------
 
     def save_company_profile(self, profile: CompanyProfile) -> Path:
-        path = self._dir / "company_profile.json"
-        path.write_text(profile.model_dump_json(indent=2), encoding="utf-8")
+        path = self._dir / "company_profile.md"
+        lines = [
+            "---",
+            f"name: {profile.name}",
+            f"goal: {profile.goal}",
+            "---",
+            "",
+        ]
+        if profile.mission:
+            lines.append(f"# Mission\n\n{profile.mission}\n")
+        if profile.constraints:
+            lines.append("# Constraints\n")
+            for c in profile.constraints:
+                lines.append(f"- {c}")
+            lines.append("")
+        if profile.values:
+            lines.append("# Values\n")
+            for v in profile.values:
+                lines.append(f"- {v}")
+            lines.append("")
+        if profile.context:
+            lines.append(f"# Context\n\n{profile.context}\n")
+        path.write_text("\n".join(lines), encoding="utf-8")
         return path
 
     def load_company_profile(self) -> CompanyProfile | None:
-        path = self._dir / "company_profile.json"
+        path = self._dir / "company_profile.md"
+        # Legacy JSON fallback
+        legacy = self._dir / "company_profile.json"
+        if not path.exists() and legacy.exists():
+            try:
+                profile = CompanyProfile.model_validate(
+                    json.loads(legacy.read_text(encoding="utf-8"))
+                )
+                self.save_company_profile(profile)  # Migrate
+                return profile
+            except Exception:
+                pass
         if not path.exists():
             return None
         try:
-            return CompanyProfile.model_validate(json.loads(path.read_text(encoding="utf-8")))
+            return self._parse_profile_md(path.read_text(encoding="utf-8"))
         except Exception as exc:
             logger.warning("Could not load company profile: %s", exc)
             return None
+
+    @staticmethod
+    def _parse_profile_md(text: str) -> CompanyProfile:
+        import re
+        # Frontmatter
+        fm_match = re.match(r"^---\n(.*?)\n---\n(.*)", text, re.DOTALL)
+        meta: dict = {}
+        body = text
+        if fm_match:
+            for line in fm_match.group(1).strip().split("\n"):
+                if ": " in line:
+                    k, v = line.split(": ", 1)
+                    meta[k.strip()] = v.strip()
+            body = fm_match.group(2)
+
+        def _extract_section(heading: str) -> str:
+            m = re.search(rf"# {heading}\s*\n\n?(.*?)(?=\n# |\Z)", body, re.DOTALL)
+            return m.group(1).strip() if m else ""
+
+        def _extract_list(heading: str) -> list[str]:
+            raw = _extract_section(heading)
+            return [line.lstrip("- ").strip() for line in raw.split("\n") if line.strip().startswith("-")]
+
+        return CompanyProfile(
+            name=meta.get("name", "AutoCEO Corp"),
+            goal=meta.get("goal", ""),
+            mission=_extract_section("Mission"),
+            constraints=_extract_list("Constraints"),
+            values=_extract_list("Values"),
+            context=_extract_section("Context"),
+        )

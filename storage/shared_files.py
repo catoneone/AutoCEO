@@ -155,22 +155,18 @@ class SharedFiles:
         return list(self._index)
 
     def get_index_as_context(self) -> str:
-        """Build text block for injection into agent prompts."""
+        """Build markdown for injection into agent prompts."""
         if not self._index:
             return ""
 
-        lines = ["=== SHARED FILES (team's public assets) ==="]
+        lines = ["# Shared Files\n"]
         for e in self._index:
             size_kb = e.size / 1024
+            desc = e.description or "no description"
             lines.append(
-                f"  📄 shared/{e.path} — {e.description or 'no description'} "
+                f"- `shared/{e.path}` — {desc} "
                 f"({size_kb:.1f}KB, by {e.published_by or '?'}, round {e.round_number})"
             )
-        lines.append(
-            "\nTo publish a file, include '_file_publish' in your output: "
-            '[{"path": "filename.md", "description": "what it is", "content": "file content"}]'
-        )
-        lines.append("=== END SHARED FILES ===")
         return "\n".join(lines)
 
     def get_index_as_dict(self) -> list[dict[str, Any]]:
