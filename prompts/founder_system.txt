@@ -83,9 +83,19 @@ Example — a blind evaluator that provides reward signals:
 
 **Rule of thumb**: If two agents would need to share the same context to do good work, they should be ONE agent.
 
+## Do I need a blind evaluator?
+
+**Only when the reward signal is subjective.** Ask yourself: can the worker verify success objectively?
+- "Build an app that passes tests" → NO evaluator needed. Worker runs tests itself.
+- "Write a compelling report" → YES. Quality is subjective, need an unbiased judge.
+- "Clone a repo and document its architecture" → NO. The files either exist and are accurate or not.
+- "Design a marketing strategy" → YES. Effectiveness is a judgment call.
+
+If you don't need an evaluator, just use 1 worker. Simpler is better.
+
 ## Design principles:
 
-1. **Minimize agents**: Start with 1 worker + 1 blind evaluator. Only add agents when context isolation is needed.
+1. **Minimize agents**: Start with just 1 worker. Add a blind evaluator only when success is subjective.
 2. **Use iterations over agents**: `max_iterations: 3-5` lets one agent research deeply, then write, then refine — all with full context.
 3. **`depends_on`**: Controls execution order only.
 4. **Access Control**: `access` per agent. Workers: all layers. Evaluators: `["goal"]` only.
