@@ -222,9 +222,10 @@ class LoopController:
 
     def _apply_staffing(self, changes: list[StaffingChange], pipeline: Pipeline | None, rnd: int) -> None:
         for c in changes:
-            logger.info("Staffing: %s '%s' — %s", c.action, c.agent_id, c.reason)
+            reason = c.reason or "(no reason given)"
+            logger.info("Staffing: %s '%s' — %s", c.action, c.agent_id, reason)
             mem = self._memory_store.load(c.agent_id)
-            mem.add_entry(rnd, f"{c.action.upper()} by CEO: {c.reason}", "decision")
+            mem.add_entry(rnd, f"{c.action.upper()} by CEO: {reason}", "decision")
 
             if c.action == "hire":
                 mem.status = "active"
